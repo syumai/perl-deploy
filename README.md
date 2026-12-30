@@ -151,7 +151,6 @@ packages/
     src/              the deploy API, and routing requests to apps
     src/sandbox/      what runs next to Perl inside each app's Dynamic Worker (TypeScript and Perl)
     src/protocol.ts   the types and names the CLI, the server and the sandbox share
-    build/            bundler plugin for the Perl assets
     vendor/           Perl modules given to CGI apps (CGI.pm)
     test/             unit tests of the server
 test/                 end to end: starts the server and deploys to it with the CLI

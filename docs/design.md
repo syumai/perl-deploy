@@ -30,7 +30,7 @@ In short: **the Wasm sandbox isolates, and the Dynamic Worker is where an app's 
 
 ## How the server loads Perl
 
-The build plugin in `packages/server/build/perl-runtime.ts` copies the Wasm and standard library exported by [`@sandbox-engines/perl`](https://www.npmjs.com/package/@sandbox-engines/perl). The server passes them to the Dynamic Worker as a compiled module and a data module. Both execution modes set limits large enough for hex-encoded HTTP bodies.
+The server imports the Wasm and standard library directly from [`@sandbox-engines/perl`](https://www.npmjs.com/package/@sandbox-engines/perl). The Cloudflare Vite plugin loads them as a compiled Wasm module and a data module, which the server passes to the Dynamic Worker. Both execution modes set limits large enough for hex-encoded HTTP bodies.
 
 For read-only apps, `createSandbox` mounts the files at `/app`. The sandbox keeps its Perl state across calls to `evaluate`.
 

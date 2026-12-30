@@ -1,8 +1,8 @@
 // Loads the sandbox (src/sandbox/) for one app as a Dynamic Worker.
 import { encodeBase64 } from 'hono/utils/encode'
-import engine from '../dist/engine.bin'
+import engine from '@sandbox-engines/perl/engine.wasm'
+import stdlib from '@sandbox-engines/perl/stdlib.bin'
 import sandboxJs from '../dist/sandbox.js?raw'
-import stdlib from '../dist/stdlib.bin'
 import type { AppMeta, StoredApp } from './app-store'
 import type { Env } from './env'
 

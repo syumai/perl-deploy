@@ -5,8 +5,8 @@ import { managedSandbox } from '@sandbox-engines/core/sandbox'
 import { budget, createWasi } from '@sandbox-engines/core/wasi'
 import { createSandbox } from '@sandbox-engines/perl'
 import { invokePerlRaw } from '@sandbox-engines/perl/driver'
-import wasm from '@sandbox-engines/perl/engine.wasm'
-import stdlib from '@sandbox-engines/perl/stdlib.bin'
+import wasm from './engine.wasm'
+import stdlib from './stdlib.bin'
 
 export type Files = Record<string, Uint8Array>
 

@@ -1,22 +1,24 @@
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { defineConfig } from 'vite-plus'
-import { perlAssets } from './build/perl-runtime'
 
 export default defineConfig({
   // `vp dev` and `vp build`: the Worker (src/index.ts), described in wrangler.jsonc
   plugins: [cloudflare()],
 
   // `vp pack`, which runs first: the sandbox (src/sandbox/). The Worker loads it into a Dynamic Worker
-  // as a string, dist/sandbox.js. The plugin copies the Perl assets
-  // (engine.bin, stdlib.bin) next to it
+  // as a string, dist/sandbox.js, and supplies the three external files at runtime.
   pack: {
     entry: { sandbox: 'src/sandbox/index.ts' },
     platform: 'neutral',
     target: 'esnext',
     dts: false,
     outExtensions: () => ({ js: '.js' }),
-    plugins: [perlAssets()],
     loader: { '.pl': 'text' },
-    deps: { onlyBundle: false, neverBundle: ['cloudflare:workers'] },
+    // Keep imports like ./engine.wasm relative to sandbox.js, even inside the Perl package.
+    inputOptions: { makeAbsoluteExternalsRelative: false },
+    deps: {
+      onlyBundle: false,
+      neverBundle: ['cloudflare:workers', './engine.wasm', './stdlib.bin', './app.json'],
+    },
   },
 })
