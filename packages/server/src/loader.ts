@@ -1,7 +1,7 @@
 // Loads the sandbox (src/sandbox/) for one app as a Dynamic Worker.
 import { encodeBase64 } from 'hono/utils/encode'
-import engine from '@sandbox-engines/perl/engine.wasm'
-import stdlib from '@sandbox-engines/perl/stdlib.bin'
+import { modulesFor } from '@sandbox-engines/cloudflare/dynamic-workers'
+import { bundle as perl } from '@sandbox-engines/perl/bundle'
 import sandboxJs from '../dist/sandbox.js?raw'
 import type { AppMeta, StoredApp } from './app-store'
 import type { Env } from './env'
@@ -14,7 +14,7 @@ const VENDOR = import.meta.glob<string>('../vendor/perl5/**/*.pm', {
 })
 
 /**
- * The vendored modules as app files (path → base64). Apps see them under /workspace/.perl-deploy/lib.
+ * The vendored modules as app files (path → base64). Apps see them under /app/.perl-deploy/lib.
  * The directory starts with a dot, so it is never served over HTTP.
  */
 function vendorFiles(): Record<string, string> {
@@ -33,7 +33,15 @@ function hash(text: string): string {
   return (h >>> 0).toString(16)
 }
 
-const SANDBOX_HASH = hash(sandboxJs)
+const perlModules = modulesFor(perl)
+// The engine JS is now separate from sandbox.js. Invalidate cached workers when either changes.
+const SANDBOX_HASH = hash(
+  [
+    sandboxJs,
+    perl.version,
+    ...Object.values(perlModules).map((mod) => ('js' in mod ? mod.js : '')),
+  ].join('\n')
+)
 
 /**
  * Identifies the code and settings that every sandbox is started with.
@@ -69,15 +77,13 @@ export function loadSandbox(
       compatibilityDate: '2026-11-01',
       mainModule: 'sandbox.js',
       modules: {
+        ...perlModules,
         'sandbox.js': sandboxJs,
-        'engine.wasm': { wasm: engine },
-        'stdlib.bin': { data: stdlib },
         'app.json': {
           json: {
             files: app.cgi ? { ...vendorFiles(), ...app.files } : app.files,
             entry: app.entry,
             cgi: app.cgi,
-            root: app.persist ? '/workspace' : '/app',
             utc_offset: utcOffset(env),
           },
         },

@@ -11,7 +11,6 @@ declare module '*/app.json' {
   const app: {
     /** Path → file content in base64. */
     files: Record<string, string>
-    root: '/app' | '/workspace'
     entry: string
     cgi: boolean
     /** Seconds to add to UTC for Perl's localtime(), or null. */

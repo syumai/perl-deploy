@@ -30,11 +30,9 @@ In short: **the Wasm sandbox isolates, and the Dynamic Worker is where an app's 
 
 ## How the server loads Perl
 
-The server imports the Wasm and standard library directly from [`@sandbox-engines/perl`](https://www.npmjs.com/package/@sandbox-engines/perl). The Cloudflare Vite plugin loads them as a compiled Wasm module and a data module, which the server passes to the Dynamic Worker. Both execution modes set limits large enough for hex-encoded HTTP bodies.
+The parent Worker calls `modulesFor(perl)` from `@sandbox-engines/cloudflare/dynamic-workers` with the bundle from `@sandbox-engines/perl/bundle`. It passes the resulting modules to the Worker Loader alongside `sandbox.js` and `app.json`. Vite maps the child’s core and Perl imports to the corresponding module paths.
 
-For read-only apps, `createSandbox` mounts the files at `/app`. The sandbox keeps its Perl state across calls to `evaluate`.
-
-For persistent apps, `createSandbox` does not expose writable mounts. We use the package's `/driver` export with a writable `WorkspaceDirectory` from `@sandbox-engines/core` at `/workspace`. The initialization method in `src/sandbox/perl.ts` depends on the pinned Wasm ABI. The Perl adapter treats `flock`, `chmod`, `chown` and `alarm` as no-ops for legacy scripts. Apps should use relative paths so they work in either mode.
+Both execution modes call `createSandbox(perl, options)` with the app mounted at `/app`. Read-only apps keep a warm interpreter. Persistent apps use `createWorkspace(files)` and save the changes from `workspace.files()` after each request. Only the serialized execution path enables `exclusiveCgiPrelude` for legacy `flock` and `chmod` calls. It provides compatibility without enforcing locks or permissions.
 
 ## Why there are two ways to run an app
 

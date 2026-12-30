@@ -7,14 +7,27 @@
 //   App      for apps that write files (all CGI apps). A Durable Object: requests run one at a time,
 //            each with a fresh Perl, and the files Perl wrote are kept in the object's SQLite
 import { DurableObject } from 'cloudflare:workers'
-import type { Sandbox } from '@sandbox-engines/core'
-import { type Files, flatten, readOnlyPerl, workspace, writablePerl } from './perl'
+import { createSandbox, createWorkspace, type Sandbox, type Workspace } from '@sandbox-engines/core'
+import { perl } from '@sandbox-engines/perl'
+import { exclusiveCgiPrelude } from '@sandbox-engines/perl/legacy-cgi'
 import { ERROR_HEADER, OUTPUT_HEADER } from '../protocol'
 import app from './app.json'
 import { routeCgi } from './cgi'
 import CGI_PL from './cgi.pl'
 import { type PsgiInput, toPsgi, toResponse } from './http'
 import PSGI_PL from './psgi.pl'
+
+type Files = Record<string, Uint8Array>
+
+// Request bodies (up to 1 MiB) and response bodies travel as hex strings.
+const limits = {
+  fuel: 2e9,
+  codeBytes: 4 * 1024 * 1024,
+  outputBytes: 8 * 1024 * 1024,
+  outputChunks: 100_000,
+  resultBytes: 8 * 1024 * 1024,
+  interpreterResponseBytes: 32 * 1024 * 1024,
+}
 
 const { files, ...options } = app
 const DEPLOYED: Files = Object.fromEntries(
@@ -28,15 +41,23 @@ const perlJson = (value: unknown) =>
 // Prepare the source once per app, even when every request starts a new interpreter.
 const START = `${PSGI_PL}\n${app.cgi ? CGI_PL : ''}\nPerlDeploy::start(${perlJson(options)})`
 
-async function startPerl(perl: Sandbox): Promise<Sandbox> {
-  const result = await perl.evaluate(START)
-  if (!result.ok) throw new Error(result.error.message)
-  return perl
+async function startPerl(workspace?: Workspace): Promise<Sandbox> {
+  const sandbox = await createSandbox(perl, {
+    mounts: { '/app': workspace ?? { readonly: true, files: DEPLOYED } },
+    limits,
+  })
+  // Only the Durable Object serializes access to the app's files.
+  const result = await sandbox.evaluate(workspace ? `${exclusiveCgiPrelude};\n${START}` : START)
+  if (!result.ok) {
+    sandbox.close()
+    throw new Error(result.error.message)
+  }
+  return sandbox
 }
 
 /** A deploy check loads the app without calling it. Both paths capture Perl errors and output. */
-async function run(perl: Sandbox, input: PsgiInput | null): Promise<Response> {
-  const result = await perl.evaluate(
+async function run(sandbox: Sandbox, input: PsgiInput | null): Promise<Response> {
+  const result = await sandbox.evaluate(
     input
       ? `PerlDeploy::handle(${perlJson(input.psgi)}, "${input.body.toHex()}")`
       : 'PerlDeploy::load()'
@@ -70,7 +91,7 @@ export default {
   async fetch(request: Request): Promise<Response> {
     try {
       const input = await toPsgi(request)
-      warm ??= readOnlyPerl(DEPLOYED).then(startPerl)
+      warm ??= startPerl()
       const response = await run(await warm, input)
       if (!input && !response.ok) warm = undefined // do not keep a Perl that failed to load the app
       return response
@@ -101,11 +122,10 @@ export class App extends DurableObject<unknown> {
         input.psgi.script_name += route.script
         input.psgi.path = route.pathInfo
       }
-      const root = workspace(before)
-      using perl = writablePerl(root)
-      await startPerl(perl)
-      const response = await run(perl, input)
-      if (input) this.save(before, flatten(root))
+      const workspace = createWorkspace(before)
+      using sandbox = await startPerl(workspace)
+      const response = await run(sandbox, input)
+      if (input) this.save(before, workspace.files())
       return response
     } catch (error) {
       return failure(error)

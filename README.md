@@ -96,8 +96,9 @@ or the same in `~/.config/perl-deploy/config.json` as `{ "url": "...", "token": 
 You need a Cloudflare account on the Workers Paid plan (Dynamic Workers are not available on the free plan), Node.js and pnpm.
 
 ```
-git clone https://github.com/yusukebe/perl-deploy
+git clone -b try-sandbox-engines-v0.3 https://github.com/syumai/perl-deploy
 cd perl-deploy
+./scripts/prepare-engines.sh
 pnpm install
 pnpm run deploy
 pnpm --filter perl-deploy-server exec wrangler secret put DEPLOY_TOKEN   # any long random string
@@ -137,7 +138,7 @@ perl-deploy  ──PUT files──▶  server (a Worker)
 - **Perl** runs on [goccy/perl-wasm](https://github.com/goccy/perl-wasm) through [`@sandbox-engines/perl`](https://www.npmjs.com/package/@sandbox-engines/perl). The server bundles the package's Wasm and standard library unchanged.
 - **A request** is turned into a PSGI environment in JavaScript and passed to Perl, and the PSGI response comes back the same way (`packages/server/src/sandbox/`).
 - **Apps that only read their files** use `/app`. They run in parallel and keep Perl warm, so the app and its framework are loaded once.
-- **Apps that write files** (all CGI apps, or `"persist": true`) run inside a Durable Object, one request at a time, each with a fresh Perl and a writable `/workspace`. What they write is stored in that object's SQLite. No `flock` needed.
+- **Apps that write files** (all CGI apps, or `"persist": true`) run inside a Durable Object, one request at a time, each with a fresh Perl and a writable `/app`. What they write is stored in that object's SQLite. No `flock` needed.
 - **CGI scripts** are wrapped into a PSGI app by a small adapter (`cgi.pl`).
 
 The [design notes](docs/design.md) explain how Dynamic Workers and the two Perl execution modes work.
@@ -158,7 +159,7 @@ test/                 end to end: starts the server and deploys to it with the C
 
 ## Development
 
-Built with [Vite+](https://viteplus.dev).
+Built with [Vite+](https://viteplus.dev). This preview uses the unreleased v0.3 API from [sandbox-workers at a22975c](https://github.com/syumai/sandbox-workers/tree/a22975ca4af479c20fb7db00571d92a5a5c89fb7). Run `./scripts/prepare-engines.sh` before `pnpm install` on a fresh checkout with Node.js 24.11+ and pnpm. The script builds core, the Cloudflare adapter and Perl under `.sandbox-workers/` using the matching Wasm and standard library from 0.2.3.
 
 ```
 cp packages/server/.dev.vars.example packages/server/.dev.vars   # DEPLOY_TOKEN=dev-token

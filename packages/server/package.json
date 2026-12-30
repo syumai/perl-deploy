@@ -13,8 +13,9 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",
-    "@sandbox-engines/core": "0.2.3",
-    "@sandbox-engines/perl": "0.2.3",
+    "@sandbox-engines/cloudflare": "link:../../.sandbox-workers/packages/engines/cloudflare",
+    "@sandbox-engines/core": "link:../../.sandbox-workers/packages/engines/core",
+    "@sandbox-engines/perl": "link:../../.sandbox-workers/packages/engines/perl",
     "hono": "^4.13.23",
     "vite-plus": "^1.8.0",
     "wrangler": "^4.169.0"

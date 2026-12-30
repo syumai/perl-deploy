@@ -92,6 +92,34 @@ print "Content-Type: text/plain\\n\\n$count";
   await cli('delete', 'counter', '--yes')
 })
 
+test('persistent PSGI apps can create and delete files under /app', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'perl-deploy-test-'))
+  writeFileSync(join(dir, 'perl-deploy.jsonc'), JSON.stringify({ persist: true }))
+  writeFileSync(
+    join(dir, 'app.psgi'),
+    `sub {
+  my $path = '/app/flag';
+  my $exists = -f $path;
+  if ($exists) {
+    unlink $path or die $!;
+  } else {
+    open my $out, '>', 'flag' or die $!;
+    print $out "saved";
+    close $out;
+  }
+  [200, ['Content-Type' => 'text/plain'], [$exists ? 'deleted' : 'created']];
+}`
+  )
+  await cli(join(dir, 'app.psgi'), '--name', 'persistent')
+  try {
+    for (const expected of ['created', 'deleted', 'created']) {
+      expect(await (await get('persistent', '/')).text()).toBe(expected)
+    }
+  } finally {
+    await cli('delete', 'persistent', '--yes')
+  }
+})
+
 test('a Perl error becomes a 500, and the message goes to the log, not to the visitor', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'perl-deploy-test-'))
   writeFileSync(join(dir, 'app.psgi'), `sub { die "secret detail\\n" }`)

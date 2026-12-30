@@ -1,21 +1,28 @@
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { defineConfig } from 'vite-plus'
 
+// Use the same imports in TypeScript as in a normal Worker. The Dynamic Worker
+// resolves them from the modules supplied by modulesFor(perl).
+const enginePaths = {
+  '@sandbox-engines/core': './sandbox-engines/core/index.js',
+  '@sandbox-engines/perl': './sandbox-engines/perl/index.js',
+}
+
 export default defineConfig({
   // `vp dev` and `vp build`: the Worker (src/index.ts), described in wrangler.jsonc
   plugins: [cloudflare()],
 
   // `vp pack`, which runs first: the sandbox (src/sandbox/). The Worker loads it into a Dynamic Worker
-  // as a string, dist/sandbox.js, and supplies the three external files at runtime.
+  // as a string, dist/sandbox.js, and supplies the engine modules and app.json at runtime.
   pack: {
     entry: { sandbox: 'src/sandbox/index.ts' },
     platform: 'neutral',
     loader: { '.pl': 'text' },
-    // Keep imports like ./engine.wasm relative to sandbox.js, even inside the Perl package.
     inputOptions: { makeAbsoluteExternalsRelative: false },
+    outputOptions: { paths: enginePaths },
     deps: {
       onlyBundle: false,
-      neverBundle: ['cloudflare:workers', './engine.wasm', './stdlib.bin', './app.json'],
+      neverBundle: ['cloudflare:workers', './app.json', ...Object.keys(enginePaths)],
     },
   },
 })
