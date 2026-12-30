@@ -7,7 +7,8 @@
 //   App      for apps that write files (all CGI apps). A Durable Object: requests run one at a time,
 //            each with a fresh Perl, and the files Perl wrote are kept in the object's SQLite
 import { DurableObject } from 'cloudflare:workers'
-import { bootPerl, type Perl, type PerlDirectory } from '@sandbox-workers/perl'
+import type { Sandbox } from '@sandbox-engines/core'
+import { type Files, flatten, readOnlyPerl, workspace, writablePerl } from './perl'
 import { BASE_HEADER, CHECK_HEADER, ERROR_HEADER, OUTPUT_HEADER } from '../protocol'
 import app from './app.json'
 import { routeCgi } from './cgi'
@@ -15,24 +16,25 @@ import CGI_PL from './cgi.pl'
 import { toPsgi, toResponse } from './http'
 import PSGI_PL from './psgi.pl'
 
-type Files = Record<string, Uint8Array>
-
-/** The files that were deployed. Perl sees them under /app. */
+/** The files that were deployed. Mounted under /app or copied into the writable workspace. */
 const DEPLOYED: Files = Object.fromEntries(
   Object.entries(app.files).map(([path, base64]) => [path, Uint8Array.fromBase64(base64)])
 )
 
-// How much Perl may execute for one request. The package default is meant for short snippets
-const FUEL = 2e9
-
 /** A Perl expression that evaluates to the given string. Hex keeps any content safe inside Perl source. */
 const perlString = (text: string) => `pack("H*", "${new TextEncoder().encode(text).toHex()}")`
 
-function startPerl(files: Files, writable: boolean): Perl {
-  const perl = bootPerl({ files, writable, fuel: FUEL })
-  const options = JSON.stringify({ entry: app.entry, cgi: app.cgi, utc_offset: app.utcOffset })
-  const started = perl.evaluate(`${PSGI_PL}\n${CGI_PL}\nPerlDeploy::start(${perlString(options)})`)
-  if (!started.ok) throw new Error(started.error)
+async function startPerl(perl: Sandbox, root: '/app' | '/workspace'): Promise<Sandbox> {
+  const options = JSON.stringify({
+    root,
+    entry: app.entry,
+    cgi: app.cgi,
+    utc_offset: app.utcOffset,
+  })
+  const started = await perl.evaluate(
+    `${PSGI_PL}\n${CGI_PL}\nPerlDeploy::start(${perlString(options)})`
+  )
+  if (!started.ok) throw new Error(started.error.message)
   return perl
 }
 
@@ -41,26 +43,28 @@ function startPerl(files: Files, writable: boolean): Perl {
  * If Wasm itself fails (out of fuel, for example), this throws and the interpreter must be thrown away.
  */
 async function handle(
-  perl: Perl,
-  request: Request,
+  perl: Sandbox,
+  { psgi, body }: Awaited<ReturnType<typeof toPsgi>>,
   scriptName?: string,
   pathInfo?: string
 ): Promise<Response> {
-  const { psgi, body } = await toPsgi(request, request.headers.get(BASE_HEADER) ?? '')
   delete psgi.headers[BASE_HEADER]
   if (scriptName !== undefined)
     Object.assign(psgi, { script_name: psgi.script_name + scriptName, path: pathInfo })
-  const result = perl.evaluate(
+  const result = await perl.evaluate(
     `PerlDeploy::handle(${perlString(JSON.stringify(psgi))}, "${body.toHex()}")`
   )
-  return withOutput(result.ok ? toResponse(result.value) : errorResponse(result.error), result)
+  return withOutput(
+    result.ok ? toResponse(String(result.value)) : errorResponse(result.error.message),
+    result
+  )
 }
 
 /** Loads the app without calling it. The server asks for this right after a deploy. */
-function check(perl: Perl): Response {
-  const result = perl.evaluate('PerlDeploy::load()')
+async function check(perl: Sandbox): Promise<Response> {
+  const result = await perl.evaluate('PerlDeploy::load()')
   return withOutput(
-    result.ok ? new Response(null, { status: 204 }) : errorResponse(result.error),
+    result.ok ? new Response(null, { status: 204 }) : errorResponse(result.error.message),
     result
   )
 }
@@ -84,14 +88,17 @@ function failure(error: unknown): Response {
   return errorResponse(error instanceof Error ? error.message : error)
 }
 
-let warm: Perl | undefined
+const input = (request: Request) => toPsgi(request, request.headers.get(BASE_HEADER) ?? '')
+
+let warm: Promise<Sandbox> | undefined
 
 export default {
   async fetch(request: Request): Promise<Response> {
     try {
-      warm ??= startPerl(DEPLOYED, false)
-      if (!request.headers.has(CHECK_HEADER)) return await handle(warm, request)
-      const response = check(warm)
+      warm ??= readOnlyPerl(DEPLOYED).then((perl) => startPerl(perl, '/app'))
+      const perl = await warm
+      if (!request.headers.has(CHECK_HEADER)) return await handle(perl, await input(request))
+      const response = await check(perl)
       if (!response.ok) warm = undefined // do not keep a Perl that failed to load the app
       return response
     } catch (error) {
@@ -112,18 +119,21 @@ export class App extends DurableObject<unknown> {
 
   async fetch(request: Request): Promise<Response> {
     try {
-      if (request.headers.has(CHECK_HEADER)) return check(startPerl(DEPLOYED, false))
-
+      // Finish request I/O before reading the snapshot so concurrent uploads cannot lose writes.
+      const data = request.headers.has(CHECK_HEADER) ? null : await input(request)
       const before = this.files()
       let script: { script: string; pathInfo: string } | undefined
-      if (app.cgi) {
+      if (app.cgi && data) {
         const route = routeCgi(new URL(request.url).pathname, before)
         if ('response' in route) return route.response
         script = route
       }
-      const perl = startPerl(before, true)
-      const response = await handle(perl, request, script?.script, script?.pathInfo)
-      this.save(before, flatten(perl.root))
+      const root = workspace(before)
+      using perl = writablePerl(root)
+      await startPerl(perl, '/workspace')
+      if (!data) return await check(perl)
+      const response = await handle(perl, data, script?.script, script?.pathInfo)
+      this.save(before, flatten(root))
       return response
     } catch (error) {
       return failure(error)
@@ -158,15 +168,6 @@ export class App extends DurableObject<unknown> {
       else sql.exec('DELETE FROM data WHERE path = ?', path)
     }
   }
-}
-
-/** The content of /app after Perl ran, as path → bytes. */
-function flatten(dir: PerlDirectory, prefix = '', files: Files = {}): Files {
-  for (const [name, entry] of dir) {
-    if ('contents' in entry) flatten(entry.contents, `${prefix}${name}/`, files)
-    else files[prefix + name] = entry.data
-  }
-  return files
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {

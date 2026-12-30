@@ -6,6 +6,7 @@ use strict;
 use warnings;
 
 sub app {
+    my ($root) = @_;
     # exit() must not end the interpreter. Turn it into an exception before any script is compiled
     no warnings 'once';
     *CORE::GLOBAL::exit = sub { die bless({ code => $_[0] // 0 }, 'PerlDeploy::Exit') };
@@ -16,7 +17,7 @@ sub app {
         $script =~ s{^/~[^/]+}{};    # the /~name prefix of path-style URLs is not part of the file path
         $script =~ s{^/+}{};
         my ($dir, $file) = $script =~ m{^(.*/)?([^/]+)$};
-        $dir = '/app/' . ($dir // '');
+        $dir = "$root/" . ($dir // '');
         chdir $dir or die "cannot chdir to $dir: $!";
 
         local %ENV = (

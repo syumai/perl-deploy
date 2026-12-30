@@ -11,8 +11,9 @@ my $load;    # returns the PSGI app; set by start()
 my $app;     # the PSGI app, once it has been loaded
 
 # start($options_json)
-#   entry       file that returns the PSGI app, relative to /app
-#   cgi         true to run the *.cgi files in /app instead (see cgi.pl)
+#   root        /app for read-only apps, /workspace for persistent apps
+#   entry       file that returns the PSGI app, relative to the app root
+#   cgi         true to run the *.cgi files in the app root instead (see cgi.pl)
 #   utc_offset  seconds to add to UTC for localtime(), or undef to leave it alone
 sub start {
     my $options = JSON::PP->new->utf8->decode($_[0]);
@@ -27,19 +28,29 @@ sub start {
         };
     }
 
-    chdir '/app';
+    my $root = $options->{root};
+    chdir $root or die "cannot chdir to $root: $!";
+    # Legacy scripts expect these calls to succeed. The Durable Object serializes
+    # writes, and the virtual filesystem has no ownership or permission model.
+    if ($root eq '/workspace') {
+        no warnings 'once';
+        *CORE::GLOBAL::flock = sub (*$) { 1 };
+        *CORE::GLOBAL::chmod = sub (@) { @_ - 1 };
+        *CORE::GLOBAL::chown = sub (@) { @_ - 2 };
+        *CORE::GLOBAL::alarm = sub (_) { 0 };
+    }
     if ($options->{cgi}) {
         # Modules the app brought with -L come first, the bundled CGI.pm last
-        unshift @INC, '/app/local/lib/perl5';
-        push @INC, '/app/.perl-deploy/lib';
-        $load = \&PerlDeploy::CGI::app;
+        unshift @INC, "$root/local/lib/perl5";
+        push @INC, "$root/.perl-deploy/lib";
+        $load = sub { PerlDeploy::CGI::app($root) };
     } else {
         my $entry = $options->{entry};
-        unshift @INC, '/app/lib', '/app/local/lib/perl5', '/app';
+        unshift @INC, "$root/lib", "$root/local/lib/perl5", $root;
         # Same as plackup. Mojolicious and others look at this to behave as a PSGI app
         $ENV{PLACK_ENV} ||= 'deployment';
         $load = sub {
-            my $loaded = do "/app/$entry";
+            my $loaded = do "$root/$entry";
             die $@ if $@;
             die "cannot read $entry: $!" unless defined $loaded;
             die "$entry did not return a PSGI application (code reference)" unless ref($loaded) eq 'CODE';

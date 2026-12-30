@@ -53,13 +53,33 @@ test('deploys a PSGI app, lists it and deletes it', async () => {
   expect((await get('hello', '/')).status).toBe(404)
 })
 
+test('PSGI bodies can exceed the default engine source and result limits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'perl-deploy-test-'))
+  writeFileSync(
+    join(dir, 'app.psgi'),
+    `sub {
+  my $input = shift->{'psgi.input'};
+  local $/;
+  [200, ['Content-Type' => 'application/octet-stream'], [scalar <$input>]];
+}`
+  )
+  await cli(join(dir, 'app.psgi'), '--name', 'echo')
+  const body = new Uint8Array(128 * 1024).map((_, i) => i % 256)
+  const response = await get('echo', '/', { method: 'POST', body })
+  expect(response.status).toBe(200)
+  expect(Buffer.from(await response.arrayBuffer()).equals(body)).toBe(true)
+  await cli('delete', 'echo', '--yes')
+})
+
 test('a CGI app keeps the files it writes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'perl-deploy-test-'))
   writeFileSync(
     join(dir, 'counter.cgi'),
     `#!/usr/bin/perl
 open my $in, '<', 'count.dat'; my $count = <$in> // 0; close $in;
-open my $out, '>', 'count.dat' or die $!; print $out ++$count; close $out;
+open my $out, '>', 'count.dat' or die $!;
+flock $out, 2 or die $!; print $out ++$count; close $out;
+chmod 0600, 'count.dat' or die $!;
 print "Content-Type: text/plain\\n\\n$count";
 `
   )

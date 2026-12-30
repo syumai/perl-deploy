@@ -14,7 +14,7 @@ const VENDOR = import.meta.glob<string>('../vendor/perl5/**/*.pm', {
 })
 
 /**
- * The vendored modules as app files (path → base64). Apps see them under /app/.perl-deploy/lib.
+ * The vendored modules as app files (path → base64). Apps see them under /workspace/.perl-deploy/lib.
  * The directory starts with a dot, so it is never served over HTTP.
  */
 function vendorFiles(): Record<string, string> {

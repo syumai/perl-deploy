@@ -151,7 +151,7 @@ export function collectZip(zipPath: string): Collected & { top: string | null } 
 export type ModuleDir = { dir: string; base: string; local?: boolean }
 
 /**
- * A whole module directory. On the server it lands in /app/local/lib/perl5, which is in @INC.
+ * A whole module directory. On the server it lands in local/lib/perl5 under the app root, which is in @INC.
  * Architecture-specific directories hold C extensions and are left out; `native` names what was found there.
  */
 export function collectModules({ dir, base, local }: ModuleDir): Collected & { native: string[] } {
