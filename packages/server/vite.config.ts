@@ -10,9 +10,6 @@ export default defineConfig({
   pack: {
     entry: { sandbox: 'src/sandbox/index.ts' },
     platform: 'neutral',
-    target: 'esnext',
-    dts: false,
-    outExtensions: () => ({ js: '.js' }),
     loader: { '.pl': 'text' },
     // Keep imports like ./engine.wasm relative to sandbox.js, even inside the Perl package.
     inputOptions: { makeAbsoluteExternalsRelative: false },

@@ -33,9 +33,11 @@ export function writablePerl(root: WorkspaceDirectory): Sandbox {
     outputBytes: limits.outputBytes,
     outputChunks: limits.outputChunks,
   })
-  const instance = new WebAssembly.Instance(wasm, host.imports)
-  host.wasi.initialize(instance as Parameters<typeof host.wasi.initialize>[0])
-  ;(instance.exports.wasm_init as () => void)()
+  const instance = new WebAssembly.Instance(wasm, host.imports) as WebAssembly.Instance & {
+    exports: { memory: WebAssembly.Memory; wasm_init(): void }
+  }
+  host.wasi.initialize(instance)
+  instance.exports.wasm_init()
   // Perl 5.44's interpreter initialization method in the 0.2.3 Wasm ABI.
   const handle = invoke64(instance, 'w_0_16', [[1, '/stdlib']])[1]
   if (!handle || typeof handle !== 'bigint') throw new Error('Interpreter initialization failed')
@@ -54,16 +56,16 @@ export function workspace(files: Files): WorkspaceDirectory {
     const parts = path.split('/')
     if (parts.some((p) => !p || p === '.' || p === '..' || p.includes('\0')))
       throw new Error('Invalid app path')
+    const name = parts.pop()!
     let dir = root
-    for (const part of parts.slice(0, -1)) {
+    for (const part of parts) {
       const child = dir.contents.get(part) ?? new WorkspaceDirectory(new Map())
       if (!(child instanceof WorkspaceDirectory)) throw new Error('Invalid app directory')
       dir.contents.set(part, child)
       dir = child
     }
-    const name = parts.at(-1)!
     if (dir.contents.has(name)) throw new Error('Conflicting app paths')
-    dir.contents.set(name, new WorkspaceFile(data.slice()))
+    dir.contents.set(name, new WorkspaceFile(data))
   }
   return root
 }

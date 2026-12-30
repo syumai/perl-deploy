@@ -9,64 +9,46 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { Sandbox } from '@sandbox-engines/core'
 import { type Files, flatten, readOnlyPerl, workspace, writablePerl } from './perl'
-import { BASE_HEADER, CHECK_HEADER, ERROR_HEADER, OUTPUT_HEADER } from '../protocol'
+import { ERROR_HEADER, OUTPUT_HEADER } from '../protocol'
 import app from './app.json'
 import { routeCgi } from './cgi'
 import CGI_PL from './cgi.pl'
-import { toPsgi, toResponse } from './http'
+import { type PsgiInput, toPsgi, toResponse } from './http'
 import PSGI_PL from './psgi.pl'
 
-/** The files that were deployed. Mounted under /app or copied into the writable workspace. */
+const { files, ...options } = app
 const DEPLOYED: Files = Object.fromEntries(
-  Object.entries(app.files).map(([path, base64]) => [path, Uint8Array.fromBase64(base64)])
+  Object.entries(files).map(([path, base64]) => [path, Uint8Array.fromBase64(base64)])
 )
 
-/** A Perl expression that evaluates to the given string. Hex keeps any content safe inside Perl source. */
-const perlString = (text: string) => `pack("H*", "${new TextEncoder().encode(text).toHex()}")`
+/** Encode JSON as hex so arbitrary content is safe inside Perl source. */
+const perlJson = (value: unknown) =>
+  `pack("H*", "${new TextEncoder().encode(JSON.stringify(value)).toHex()}")`
 
-async function startPerl(perl: Sandbox, root: '/app' | '/workspace'): Promise<Sandbox> {
-  const options = JSON.stringify({
-    root,
-    entry: app.entry,
-    cgi: app.cgi,
-    utc_offset: app.utcOffset,
-  })
-  const started = await perl.evaluate(
-    `${PSGI_PL}\n${CGI_PL}\nPerlDeploy::start(${perlString(options)})`
-  )
-  if (!started.ok) throw new Error(started.error.message)
+// Prepare the source once per app, even when every request starts a new interpreter.
+const START = `${PSGI_PL}\n${app.cgi ? CGI_PL : ''}\nPerlDeploy::start(${perlJson(options)})`
+
+async function startPerl(perl: Sandbox): Promise<Sandbox> {
+  const result = await perl.evaluate(START)
+  if (!result.ok) throw new Error(result.error.message)
   return perl
 }
 
-/**
- * Runs one request in Perl. A Perl `die` becomes a 500 response and the interpreter stays usable.
- * If Wasm itself fails (out of fuel, for example), this throws and the interpreter must be thrown away.
- */
-async function handle(
-  perl: Sandbox,
-  { psgi, body }: Awaited<ReturnType<typeof toPsgi>>,
-  scriptName?: string,
-  pathInfo?: string
-): Promise<Response> {
-  delete psgi.headers[BASE_HEADER]
-  if (scriptName !== undefined)
-    Object.assign(psgi, { script_name: psgi.script_name + scriptName, path: pathInfo })
+/** A deploy check loads the app without calling it. Both paths capture Perl errors and output. */
+async function run(perl: Sandbox, input: PsgiInput | null): Promise<Response> {
   const result = await perl.evaluate(
-    `PerlDeploy::handle(${perlString(JSON.stringify(psgi))}, "${body.toHex()}")`
+    input
+      ? `PerlDeploy::handle(${perlJson(input.psgi)}, "${input.body.toHex()}")`
+      : 'PerlDeploy::load()'
   )
-  return withOutput(
-    result.ok ? toResponse(String(result.value)) : errorResponse(result.error.message),
-    result
-  )
-}
+  let response: Response
+  if (!result.ok) response = errorResponse(result.error.message)
+  else if (input) response = toResponse(String(result.value))
+  else response = new Response(null, { status: 204 })
 
-/** Loads the app without calling it. The server asks for this right after a deploy. */
-async function check(perl: Sandbox): Promise<Response> {
-  const result = await perl.evaluate('PerlDeploy::load()')
-  return withOutput(
-    result.ok ? new Response(null, { status: 204 }) : errorResponse(result.error.message),
-    result
-  )
+  const output = [result.stderr, result.stdout].filter(Boolean).join('\n').trim()
+  if (output) response.headers.set(OUTPUT_HEADER, encodeURIComponent(output.slice(0, 6000)))
+  return response
 }
 
 /** The server takes the error out of the header and logs it. Visitors only see "Internal Server Error". */
@@ -77,29 +59,20 @@ function errorResponse(message: unknown): Response {
   })
 }
 
-function withOutput(response: Response, printed: { stdout: string; stderr: string }): Response {
-  const output = [printed.stderr, printed.stdout].filter(Boolean).join('\n').trim()
-  if (output) response.headers.set(OUTPUT_HEADER, encodeURIComponent(output.slice(0, 6000)))
-  return response
-}
-
 function failure(error: unknown): Response {
   if (error instanceof RangeError) return new Response(error.message, { status: 413 })
   return errorResponse(error instanceof Error ? error.message : error)
 }
-
-const input = (request: Request) => toPsgi(request, request.headers.get(BASE_HEADER) ?? '')
 
 let warm: Promise<Sandbox> | undefined
 
 export default {
   async fetch(request: Request): Promise<Response> {
     try {
-      warm ??= readOnlyPerl(DEPLOYED).then((perl) => startPerl(perl, '/app'))
-      const perl = await warm
-      if (!request.headers.has(CHECK_HEADER)) return await handle(perl, await input(request))
-      const response = await check(perl)
-      if (!response.ok) warm = undefined // do not keep a Perl that failed to load the app
+      const input = await toPsgi(request)
+      warm ??= readOnlyPerl(DEPLOYED).then(startPerl)
+      const response = await run(await warm, input)
+      if (!input && !response.ok) warm = undefined // do not keep a Perl that failed to load the app
       return response
     } catch (error) {
       warm = undefined
@@ -120,20 +93,19 @@ export class App extends DurableObject<unknown> {
   async fetch(request: Request): Promise<Response> {
     try {
       // Finish request I/O before reading the snapshot so concurrent uploads cannot lose writes.
-      const data = request.headers.has(CHECK_HEADER) ? null : await input(request)
+      const input = await toPsgi(request)
       const before = this.files()
-      let script: { script: string; pathInfo: string } | undefined
-      if (app.cgi && data) {
+      if (app.cgi && input) {
         const route = routeCgi(new URL(request.url).pathname, before)
         if ('response' in route) return route.response
-        script = route
+        input.psgi.script_name += route.script
+        input.psgi.path = route.pathInfo
       }
       const root = workspace(before)
       using perl = writablePerl(root)
-      await startPerl(perl, '/workspace')
-      if (!data) return await check(perl)
-      const response = await handle(perl, data, script?.script, script?.pathInfo)
-      this.save(before, flatten(root))
+      await startPerl(perl)
+      const response = await run(perl, input)
+      if (input) this.save(before, flatten(root))
       return response
     } catch (error) {
       return failure(error)

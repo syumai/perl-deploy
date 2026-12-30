@@ -1,7 +1,11 @@
 // Converts between a Web Request / Response and what psgi.pl takes and returns.
 
+import { BASE_HEADER, CHECK_HEADER } from '../protocol'
+
+export type PsgiInput = { psgi: PsgiRequest; body: Uint8Array }
+
 /** The request as psgi.pl wants it. The body is passed next to it, as hex. */
-export type PsgiRequest = {
+type PsgiRequest = {
   method: string
   script_name: string
   path: string
@@ -17,10 +21,10 @@ export type PsgiRequest = {
 // The request travels to Perl inside a piece of Perl source. 1 MiB works; 4 MiB runs out of memory
 const MAX_BODY_BYTES = 1024 * 1024
 
-export async function toPsgi(
-  request: Request,
-  base: string
-): Promise<{ psgi: PsgiRequest; body: Uint8Array }> {
+/** The deploy check has no visitor request. */
+export async function toPsgi(request: Request): Promise<PsgiInput | null> {
+  if (request.headers.has(CHECK_HEADER)) return null
+  const { [BASE_HEADER]: base = '', ...headers } = Object.fromEntries(request.headers)
   const url = new URL(request.url)
   const body = new Uint8Array(await request.arrayBuffer())
   if (body.length > MAX_BODY_BYTES) throw new RangeError('Request body is too large')
@@ -40,7 +44,7 @@ export async function toPsgi(
     hostname: url.hostname,
     port: url.port || (url.protocol === 'https:' ? '443' : '80'),
     remote_addr: request.headers.get('cf-connecting-ip') ?? '',
-    headers: Object.fromEntries(request.headers),
+    headers,
   }
   return { psgi, body }
 }
