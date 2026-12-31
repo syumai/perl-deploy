@@ -98,7 +98,6 @@ You need a Cloudflare account on the Workers Paid plan (Dynamic Workers are not 
 ```
 git clone -b try-sandbox-engines-v0.3 https://github.com/syumai/perl-deploy
 cd perl-deploy
-./scripts/prepare-engines.sh
 pnpm install
 pnpm run deploy
 pnpm --filter perl-deploy-server exec wrangler secret put DEPLOY_TOKEN   # any long random string
@@ -159,7 +158,7 @@ test/                 end to end: starts the server and deploys to it with the C
 
 ## Development
 
-Built with [Vite+](https://viteplus.dev). This preview uses the unreleased v0.3 API from [sandbox-workers at a22975c](https://github.com/syumai/sandbox-workers/tree/a22975ca4af479c20fb7db00571d92a5a5c89fb7). Run `./scripts/prepare-engines.sh` before `pnpm install` on a fresh checkout with Node.js 24.11+ and pnpm. The script builds core, the Cloudflare adapter and Perl under `.sandbox-workers/` using the matching Wasm and standard library from 0.2.3.
+Built with [Vite+](https://viteplus.dev).
 
 ```
 cp packages/server/.dev.vars.example packages/server/.dev.vars   # DEPLOY_TOKEN=dev-token

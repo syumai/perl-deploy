@@ -15,7 +15,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: ./scripts/prepare-engines.sh
       - run: pnpm install --frozen-lockfile
       # Format, lint and types
       - run: pnpm check

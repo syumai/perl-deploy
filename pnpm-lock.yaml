@@ -40,14 +40,14 @@ importers:
         specifier: ^1.70.2
         version: 1.70.2(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(esbuild@0.28.2)(typescript@7.0.2))(workerd@1.20261127.1)(wrangler@4.169.0(@cloudflare/workers-types@5.20261129.1)(@types/node@26.6.11)(vitest@5.1.1))
       '@sandbox-engines/cloudflare':
-        specifier: link:../../.sandbox-workers/packages/engines/cloudflare
-        version: link:../../.sandbox-workers/packages/engines/cloudflare
+        specifier: 0.3.0
+        version: 0.3.0
       '@sandbox-engines/core':
-        specifier: link:../../.sandbox-workers/packages/engines/core
-        version: link:../../.sandbox-workers/packages/engines/core
+        specifier: 0.3.0
+        version: 0.3.0
       '@sandbox-engines/perl':
-        specifier: link:../../.sandbox-workers/packages/engines/perl
-        version: link:../../.sandbox-workers/packages/engines/perl
+        specifier: 0.3.0
+        version: 0.3.0
       hono:
         specifier: ^4.13.23
         version: 4.13.23
@@ -71,6 +71,9 @@ packages:
   '@babel/runtime@7.29.16':
     resolution: {integrity: sha512-LKBjGopxrQE0aFucNL69OyyyF143MOWUULEOftU3oCgyD35Sy84UUpVnt/sNvTb7ZmCyALSt7om+fojlW35zYQ==}
     engines: {node: '>=6.9.0'}
+
+  '@bjorn3/browser_wasi_shim@0.4.2':
+    resolution: {integrity: sha512-/iHkCVUG3VbcbmEHn5iIUpIrh7a7WPiwZ3sHy4HZKZzBdSadwdddYDZAII2zBvQYV0Lfi8naZngPCN7WPHI/hA==}
 
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
@@ -769,6 +772,15 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@sandbox-engines/cloudflare@0.3.0':
+    resolution: {integrity: sha512-f6a9jH1Iy24ZgKaTMOcphq5w94uBx9JkS/TAPFCn+O66xVM6nPgxp+qwEFp93pFJvYPQ2A0zpNPLX4kjMy4DPQ==}
+
+  '@sandbox-engines/core@0.3.0':
+    resolution: {integrity: sha512-GfCVusER5+g+762mQdrNAGwVzRM7ekwev+tG32AZl3yGl6lULxixV8UaUhL79rVSj1lEed83ATR8AaVwTnib+Q==}
+
+  '@sandbox-engines/perl@0.3.0':
+    resolution: {integrity: sha512-uX3gDBQMYaQR5tHwtxyyf+vzhmF6vnbstSew0G9XF35pMlwRqCfA8UwODZjO3lvK8dI8+tiaCBgg5+pFQlLmqA==}
 
   '@sindresorhus/is@7.2.0':
     resolution: {integrity: sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw==}
@@ -1838,6 +1850,8 @@ snapshots:
 
   '@babel/runtime@7.29.16': {}
 
+  '@bjorn3/browser_wasi_shim@0.4.2': {}
+
   '@blazediff/core@1.10.0': {}
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
@@ -2244,6 +2258,19 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@sandbox-engines/cloudflare@0.3.0':
+    dependencies:
+      '@sandbox-engines/core': 0.3.0
+
+  '@sandbox-engines/core@0.3.0':
+    dependencies:
+      '@bjorn3/browser_wasi_shim': 0.4.2
+      fflate: 0.8.4
+
+  '@sandbox-engines/perl@0.3.0':
+    dependencies:
+      '@sandbox-engines/core': 0.3.0
 
   '@sindresorhus/is@7.2.0': {}
 

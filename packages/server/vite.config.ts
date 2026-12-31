@@ -11,6 +11,10 @@ const enginePaths = {
 export default defineConfig({
   // `vp dev` and `vp build`: the Worker (src/index.ts), described in wrangler.jsonc
   plugins: [cloudflare()],
+  // Let the Cloudflare plugin load stdlib.bin during development.
+  environments: {
+    perl_deploy: { optimizeDeps: { exclude: ['@sandbox-engines/perl/bundle'] } },
+  },
 
   // `vp pack`, which runs first: the sandbox (src/sandbox/). The Worker loads it into a Dynamic Worker
   // as a string, dist/sandbox.js, and supplies the engine modules and app.json at runtime.
